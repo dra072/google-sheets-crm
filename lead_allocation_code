@@ -1,0 +1,144 @@
+/*************** CONFIG ****************/
+const MYSHEET_NAME = "Sheet1"; //Enter your sheet name
+const MY_UNIQUE_ID = "DNS";  
+const LEAD_RECEIVER = {
+  receiver1: "enter receiver 1 sheet id", //receiver sheet id
+  receiver2: "enter receiver 2 sheet id", //receiver sheet id
+  receiver3: "enter receiver 3 sheet id", //receiver sheet id
+  receiver5: "enter receiver 4 sheet id", //receiver sheet id
+};
+
+const RECEIVER_SHEET_NAME = "Sheet1"; // Enter receiver sheet name
+
+/****************************************/
+
+function onOpen() {
+  var ui = SpreadsheetApp.getUi();
+  ui.createMenu('Custom Menu')
+    .addItem('Assigned Leads', 'AllocateFunction')
+    .addItem('Get Leads Status', 'UpdateMainSheet')
+    .addToUi();
+}
+
+function generateUniqueID() {
+  var currentDate = new Date().getTime().toString();
+  const cmonth = ["Jan", "Feb", "Mar", "Apr", "May", "June", "July", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const d = new Date();
+  var danish = cmonth[d.getMonth()]
+
+  var randomNumber = Math.floor(Math.random() * 1000000).toString().padStart(6, '0');
+
+  var Uid = 'xxyx'.replace(/[xy]/g, function (c) {
+    currentDate = Math.floor(currentDate / 6);
+    var r = (currentDate + Math.random() * 6) % 6 | 0;
+    return (c == 'x' ? r : (r & 0x3 | 0x8)).toString(6);
+  });
+
+  var chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  var randomChars = "";
+  for (var i = 0; i < 10; i++) {
+    var randomIndex = Math.floor(Math.random() * chars.length);
+    randomChars += chars.charAt(randomIndex);
+  }
+  var uniqueID = MY_UNIQUE_ID + danish + Uid + randomChars;
+  uniqueID = uniqueID.replace(/\./g, '').slice(0, 14);
+  return uniqueID;
+}
+
+function fgenerateIDs() {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(MYSHEET_NAME);
+  var data = sheet.getDataRange().getValues();
+  var ids = new Set(data.map(function (row) { return row[0]; }));
+  for (var i = 0; i < data.length; i++) {
+    var id = data[i][0];
+    var value = data[i][1];
+    if (id == "") {
+      if (value != "") {
+        var newID = generateUniqueID();
+        while (ids.has(newID)) {
+          newID = generateUniqueID();
+        }
+        ids.add(newID);
+        sheet.getRange(i + 1, 1).setValue(newID);
+      }
+    }
+  }
+}
+
+function AllocateFunction() {
+  fgenerateIDs()
+  var Sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(MYSHEET_NAME);
+  var ALLDBs = Sheet.getRange("A:O").getDisplayValues().filter(String);
+  for (var i = 1; i < ALLDBs.length; i++) {
+
+    var BD = ALLDBs[i][13]; // GET TEAM NAME
+    var status = ALLDBs[i][14];  //GET STATUS
+    if (BD !== "" && status === "Assign") {
+      var destinationSpreadsheetId = getBDSpreadsheetId(BD);
+      if (destinationSpreadsheetId !== null) {
+        moveRowToBD(destinationSpreadsheetId, ALLDBs[i].slice(0, 13));
+        Sheet.getRange(i + 1, 15).setValue("Assigned");
+      }
+    }
+  }
+}
+
+function getBDSpreadsheetId(BD) {
+  return LEAD_RECEIVER[BD] || null;
+}
+
+function moveRowToBD(destinationSpreadsheetId, rowData) {
+  var destinationSpreadsheet = SpreadsheetApp.openById(destinationSpreadsheetId);
+  var destinationSheet = destinationSpreadsheet.getSheetByName(RECEIVER_SHEET_NAME);
+  if (destinationSheet) {
+    var lastRow = destinationSheet.getLastRow() + 1;
+    destinationSheet.getRange(lastRow, 1, 1, rowData.length).setValues([rowData]);
+  } else {
+    Logger.log("Destination sheet not found.");
+  }
+}
+
+function UpdateMainSheet() {
+  var mainSheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(MYSHEET_NAME);
+  var mainData = mainSheet.getDataRange().getValues();
+
+  var sheetIds = Object.values(LEAD_RECEIVER);
+
+  for (var i = 0; i < sheetIds.length; i++) {
+    try {
+      var sheet = SpreadsheetApp.openById(sheetIds[i]).getSheetByName(RECEIVER_SHEET_NAME);
+      if (!sheet) {
+        Logger.log("Sheet 'RECEIVER_SHEET_NAME' not found in the specified document with ID: " + sheetIds[i]);
+        continue;
+      }
+      var sheetData = sheet.getDataRange().getValues();
+      for (var j = 0; j < mainData.length; j++) {
+        for (var k = 0; k < sheetData.length; k++) {
+          if (mainData[j][0] == sheetData[k][0]) {
+            mainData[j][15] = sheetData[k][15];
+            mainData[j][16] = sheetData[k][16];
+            mainData[j][17] = sheetData[k][17];
+            mainData[j][18] = sheetData[k][18];
+            mainData[j][19] = sheetData[k][19];
+            mainData[j][20] = sheetData[k][20];
+            mainData[j][21] = sheetData[k][21];
+            mainData[j][22] = sheetData[k][22];
+            break; // Match found, move to the next row in the main sheet
+          }
+        }
+      }
+    } catch (e) {
+      Logger.log("Error processing sheet with ID: " + sheetIds[i] + ". Error: " + e.message);
+    }
+  }
+
+  // Update the main sheet with the collected data.
+  mainSheet.getDataRange().setValues(mainData);
+}
+
+function createAutoTrigger() {
+  ScriptApp.newTrigger("UpdateMainSheet")
+    .timeBased()
+    .everyMinutes(30)   // every 30min
+    .create();
+}
